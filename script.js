@@ -8,6 +8,8 @@ if (!context) {
 let viewportWidth = 0;
 let viewportHeight = 0;
 let previousFrameTime = 0;
+let nextStationId = 2;
+const stations = [{ id: 1, siteNumber: 1, name: "STATION 01", active: true }];
 
 function resizeCanvas() {
   const pixelRatio = window.devicePixelRatio || 1;
@@ -107,12 +109,16 @@ function drawHeader() {
     roundedRect(statusX, y + 19, statusWidth, 34, 10, "#1d343b", "#35565a");
     context.beginPath();
     context.arc(statusX + 14, y + 36, 4, 0, Math.PI * 2);
-    context.fillStyle = "#66e0bd";
+    const activeCount = stations.filter((station) => station.active).length;
+    context.fillStyle = activeCount > 0 ? "#66e0bd" : "#84999a";
     context.fill();
     context.fillStyle = "#c3d9d4";
     context.font = "600 9px system-ui, sans-serif";
     context.textAlign = "left";
-    context.fillText(compact ? "CITY PLANNER" : "CITY EXPANSION", statusX + 25, y + 39);
+    const status = compact
+      ? `${activeCount} ACTIVE`
+      : `${stations.length} STATIONS · ${activeCount} ACTIVE`;
+    context.fillText(status, statusX + 25, y + 39);
   }
 }
 
@@ -174,7 +180,51 @@ function drawPark(x, y, width, height, seed) {
   }
 }
 
-function drawMetroZone(x, y, width, height, zoneNumber) {
+function drawStationSprite(centerX, centerY, active, openSite = false) {
+  const color = active ? "#77f0d1" : openSite ? "#73999a" : "#bac8c5";
+  const glow = active ? "rgba(76, 231, 197, 0.2)" : "rgba(106, 153, 154, 0.12)";
+
+  context.beginPath();
+  context.arc(centerX, centerY, 20, 0, Math.PI * 2);
+  context.fillStyle = glow;
+  context.fill();
+  context.beginPath();
+  context.arc(centerX, centerY, 14, 0, Math.PI * 2);
+  context.fillStyle = active ? "#103b3d" : "#23383b";
+  context.fill();
+
+  context.save();
+  if (openSite) {
+    context.globalAlpha = 0.72;
+    context.setLineDash([3, 2]);
+  }
+  roundedRect(
+    centerX - 15,
+    centerY - 11,
+    30,
+    22,
+    6,
+    active ? "#155d5a" : "#293f42",
+    color
+  );
+  context.restore();
+
+  context.textAlign = "center";
+  context.textBaseline = "middle";
+  context.fillStyle = color;
+  context.font = "700 12px system-ui, sans-serif";
+  context.fillText(openSite ? "+" : "M", centerX, centerY + 1);
+
+  context.beginPath();
+  context.arc(centerX + 13, centerY - 10, 4, 0, Math.PI * 2);
+  context.fillStyle = active ? "#72f4c9" : openSite ? "#a2c5c0" : "#899c9b";
+  context.fill();
+  context.strokeStyle = "#14272f";
+  context.lineWidth = 1.5;
+  context.stroke();
+}
+
+function drawMetroZone(x, y, width, height, zoneNumber, station) {
   roundedRect(x, y, width, height, 7, "rgba(17, 103, 111, 0.38)", "#3bcfc5");
 
   context.save();
@@ -204,34 +254,29 @@ function drawMetroZone(x, y, width, height, zoneNumber) {
   context.restore();
 
   const centerX = x + width / 2;
-  const centerY = y + height * 0.42;
-  context.beginPath();
-  context.arc(centerX, centerY, 16, 0, Math.PI * 2);
-  context.fillStyle = "rgba(94, 236, 214, 0.13)";
-  context.fill();
-  context.beginPath();
-  context.arc(centerX, centerY, 10, 0, Math.PI * 2);
-  context.fillStyle = "#12343c";
-  context.fill();
-  context.strokeStyle = "#8effe4";
-  context.lineWidth = 2;
-  context.stroke();
-  roundedRect(centerX - 5, centerY - 4, 10, 8, 2, "#70eee0");
-  context.fillStyle = "#164b50";
-  context.fillRect(centerX - 3, centerY - 2, 2, 4);
-  context.fillRect(centerX + 1, centerY - 2, 2, 4);
+  const centerY = y + height * 0.4;
+  drawStationSprite(centerX, centerY, station ? station.active : false, !station);
 
-  const badgeWidth = Math.max(56, Math.min(width - 10, 116));
-  const badgeHeight = 26;
-  roundedRect(centerX - badgeWidth / 2, y + height - badgeHeight - 7, badgeWidth, badgeHeight, 6, "#0d3037", "#3bcfc5");
+  context.textAlign = "left";
+  context.textBaseline = "alphabetic";
+  context.fillStyle = "#a7d8d2";
+  context.font = "700 7px system-ui, sans-serif";
+  context.fillText(`SITE 0${zoneNumber}`, x + 7, y + 14);
+
+  const label = station
+    ? `${station.name} · ${station.active ? "ACTIVE" : "INACTIVE"}`
+    : "OPEN SITE · CLICK TO BUILD";
+  const badgeWidth = Math.max(52, Math.min(width - 10, 128));
+  const badgeHeight = 20;
+  roundedRect(centerX - badgeWidth / 2, y + height - badgeHeight - 6, badgeWidth, badgeHeight, 6, "#0d3037", station && station.active ? "#3bcfc5" : "#466568");
   context.textAlign = "center";
   context.textBaseline = "middle";
-  context.fillStyle = "#c6fff0";
-  context.font = `700 ${Math.max(7, Math.min(9, width / 15))}px system-ui, sans-serif`;
-  context.fillText(`ZONE 0${zoneNumber} · BUILD`, centerX, y + height - badgeHeight / 2 - 7);
+  context.fillStyle = station && station.active ? "#c6fff0" : "#b0c6c2";
+  context.font = `700 ${Math.max(6, Math.min(8, width / 17))}px system-ui, sans-serif`;
+  context.fillText(label, centerX, y + height - badgeHeight / 2 - 6, badgeWidth - 8);
 }
 
-function drawBlock(x, y, width, height, row, column, isZone, zoneNumber) {
+function drawBlock(x, y, width, height, row, column, isZone, zoneNumber, station) {
   const seed = row * 37 + column * 101 + 1;
   const inset = Math.min(7, width * 0.07, height * 0.07);
   const blockX = x + inset;
@@ -240,7 +285,7 @@ function drawBlock(x, y, width, height, row, column, isZone, zoneNumber) {
   const blockHeight = height - inset * 2;
 
   if (isZone) {
-    drawMetroZone(blockX, blockY, blockWidth, blockHeight, zoneNumber);
+    drawMetroZone(blockX, blockY, blockWidth, blockHeight, zoneNumber, station);
     return;
   }
 
@@ -313,7 +358,7 @@ function drawRoads(city, columns, rows, roadWidth, blockWidth, blockHeight) {
   context.restore();
 }
 
-function drawCityMap() {
+function getCityLayout() {
   const margin = Math.max(12, Math.min(26, viewportWidth * 0.025));
   const map = {
     x: margin,
@@ -321,6 +366,39 @@ function drawCityMap() {
     width: viewportWidth - margin * 2,
     height: viewportHeight - 166
   };
+  const city = {
+    x: map.x + 12,
+    y: map.y + 36,
+    width: map.width - 24,
+    height: map.height - 48
+  };
+
+  const roadWidth = Math.max(32, Math.min(48, city.width * 0.04));
+  const columns = Math.max(2, Math.min(5, Math.floor((city.width + roadWidth) / (190 + roadWidth))));
+  const rows = Math.max(2, Math.min(4, Math.floor((city.height + roadWidth) / (145 + roadWidth))));
+  const blockWidth = (city.width - roadWidth * (columns + 1)) / columns;
+  const blockHeight = (city.height - roadWidth * (rows + 1)) / rows;
+  const zoneRow = Math.floor(rows / 2);
+  const sites = [0, columns - 1].map((column, index) => {
+    const x = city.x + roadWidth + column * (blockWidth + roadWidth);
+    const y = city.y + roadWidth + zoneRow * (blockHeight + roadWidth);
+    const inset = Math.min(7, blockWidth * 0.07, blockHeight * 0.07);
+    return {
+      number: index + 1,
+      x: x + inset,
+      y: y + inset,
+      width: blockWidth - inset * 2,
+      height: blockHeight - inset * 2
+    };
+  });
+
+  return { map, city, columns, rows, roadWidth, blockWidth, blockHeight, zoneRow, sites };
+}
+
+function drawCityMap() {
+  const layout = getCityLayout();
+  const { map, city, columns, rows, roadWidth, blockWidth, blockHeight, zoneRow, sites } = layout;
+
   roundedRect(map.x, map.y, map.width, map.height, 14, "#14272f", "#29434b");
   context.textAlign = "left";
   context.textBaseline = "alphabetic";
@@ -330,29 +408,17 @@ function drawCityMap() {
   context.fillStyle = "#7e9a9d";
   context.font = "500 9px system-ui, sans-serif";
   context.fillText("CITY GRID  /  METRO EXPANSION", map.x + 153, map.y + 23);
-
-  const city = {
-    x: map.x + 12,
-    y: map.y + 36,
-    width: map.width - 24,
-    height: map.height - 48
-  };
   roundedRect(city.x, city.y, city.width, city.height, 8, "#263943");
-
-  const roadWidth = Math.max(32, Math.min(48, city.width * 0.04));
-  const columns = Math.max(2, Math.min(5, Math.floor((city.width + roadWidth) / (190 + roadWidth))));
-  const rows = Math.max(2, Math.min(4, Math.floor((city.height + roadWidth) / (145 + roadWidth))));
-  const blockWidth = (city.width - roadWidth * (columns + 1)) / columns;
-  const blockHeight = (city.height - roadWidth * (rows + 1)) / rows;
-  const zoneRow = Math.floor(rows / 2);
 
   for (let row = 0; row < rows; row += 1) {
     for (let column = 0; column < columns; column += 1) {
       const isZone = row === zoneRow && (column === 0 || column === columns - 1);
       const zoneNumber = column === 0 ? 1 : 2;
+      const site = isZone ? sites[zoneNumber - 1] : null;
+      const station = site && stations.find((item) => item.siteNumber === site.number);
       const x = city.x + roadWidth + column * (blockWidth + roadWidth);
       const y = city.y + roadWidth + row * (blockHeight + roadWidth);
-      drawBlock(x, y, blockWidth, blockHeight, row, column, isZone, zoneNumber);
+      drawBlock(x, y, blockWidth, blockHeight, row, column, isZone, zoneNumber, station);
     }
   }
 
@@ -367,12 +433,13 @@ function drawFooter() {
   roundedRect(x, y, width, 36, 10, "#142631", "#29434d");
 
   const items = [
-    { color: "#3b5961", label: "CITY BLOCKS", type: "building" },
-    { color: "#d4c48b", label: "ROAD GRID", type: "road" },
-    { color: "#55e2d1", label: "METRO ZONE", type: "zone" }
+    { color: "#3b5961", label: "BUILDINGS", type: "building" },
+    { color: "#d4c48b", label: "ROADS", type: "road" },
+    { color: "#55e2d1", label: "ACTIVE", type: "active" },
+    { color: "#95a7a5", label: "INACTIVE", type: "inactive" }
   ];
   const startX = x + 14;
-  const itemGap = Math.max(80, Math.min(124, (width - 28) / 3));
+  const itemGap = Math.max(80, Math.min(124, (width - 28) / items.length));
   context.textBaseline = "middle";
   context.textAlign = "left";
   context.font = "600 8px system-ui, sans-serif";
@@ -388,22 +455,84 @@ function drawFooter() {
       context.lineTo(itemX + 15, y + 18);
       context.stroke();
       context.setLineDash([]);
-    } else if (item.type === "zone") {
+    } else if (item.type === "active" || item.type === "inactive") {
+      context.beginPath();
+      context.arc(itemX + 8, y + 18, 6, 0, Math.PI * 2);
+      context.fillStyle = item.type === "active" ? "#103b3d" : "#293f42";
+      context.fill();
       context.strokeStyle = item.color;
       context.lineWidth = 1.5;
-      context.strokeRect(itemX + 1, y + 12, 13, 12);
       context.beginPath();
-      context.moveTo(itemX + 7, y + 12);
-      context.lineTo(itemX + 7, y + 24);
-      context.moveTo(itemX + 1, y + 18);
-      context.lineTo(itemX + 14, y + 18);
+      context.arc(itemX + 8, y + 18, 6, 0, Math.PI * 2);
       context.stroke();
+      context.beginPath();
+      context.arc(itemX + 8, y + 18, 2, 0, Math.PI * 2);
+      context.fillStyle = item.color;
+      context.fill();
     } else {
       roundedRect(itemX + 1, y + 12, 13, 12, 3, item.color);
     }
     context.fillStyle = "#b5c9c8";
     context.fillText(item.label, itemX + 21, y + 18);
   });
+}
+
+function getSiteAtPointer(event) {
+  const bounds = canvas.getBoundingClientRect();
+  if (bounds.width === 0 || bounds.height === 0) {
+    return null;
+  }
+
+  const point = {
+    x: (event.clientX - bounds.left) * (viewportWidth / bounds.width),
+    y: (event.clientY - bounds.top) * (viewportHeight / bounds.height)
+  };
+  return getCityLayout().sites.find((site) =>
+    point.x >= site.x &&
+    point.x <= site.x + site.width &&
+    point.y >= site.y &&
+    point.y <= site.y + site.height
+  ) || null;
+}
+
+function updateCanvasLabel() {
+  const activeCount = stations.filter((station) => station.active).length;
+  const openCount = 2 - stations.length;
+  canvas.setAttribute(
+    "aria-label",
+    `Metro Manager city map. ${activeCount} active station${activeCount === 1 ? "" : "s"}. ${openCount} open metro site${openCount === 1 ? "" : "s"}. Click an open site to place a station or click a station to toggle service.`
+  );
+}
+
+function handleCanvasClick(event) {
+  const site = getSiteAtPointer(event);
+  if (!site) {
+    return;
+  }
+
+  const station = stations.find((item) => item.siteNumber === site.number);
+  if (station) {
+    station.active = !station.active;
+  } else {
+    stations.push({
+      id: nextStationId,
+      siteNumber: site.number,
+      name: `STATION ${String(nextStationId).padStart(2, "0")}`,
+      active: true
+    });
+    nextStationId += 1;
+  }
+  updateCanvasLabel();
+}
+
+function updateCanvasCursor(event) {
+  const site = getSiteAtPointer(event);
+  canvas.style.cursor = site ? "pointer" : "default";
+  canvas.title = site
+    ? stations.some((station) => station.siteNumber === site.number)
+      ? "Click to toggle this station"
+      : "Click to place a station"
+    : "";
 }
 
 function update(deltaTime) {
@@ -427,5 +556,12 @@ function gameLoop(timestamp) {
 }
 
 window.addEventListener("resize", resizeCanvas);
+canvas.addEventListener("click", handleCanvasClick);
+canvas.addEventListener("pointermove", updateCanvasCursor);
+canvas.addEventListener("pointerleave", () => {
+  canvas.style.cursor = "default";
+  canvas.title = "";
+});
+updateCanvasLabel();
 resizeCanvas();
 window.requestAnimationFrame(gameLoop);
