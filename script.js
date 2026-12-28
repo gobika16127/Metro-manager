@@ -8,11 +8,23 @@ if (!context) {
 let viewportWidth = 0;
 let viewportHeight = 0;
 let previousFrameTime = 0;
-let nextStationId = 2;
-const stations = [{ id: 1, siteNumber: 1, name: "STATION 01", active: true }];
-const trackConnections = [];
+let nextStationId = 3;
+let nextPassengerId = 1;
+let passengerSpawnTimer = 0;
+let deliveredPassengerCount = 0;
+const passengerSpawnInterval = 4.5;
+const passengerBoardingDelay = 2.2;
+const passengerTravelTimePerTrack = 3;
+const maxPassengers = 18;
+const maxQueuePerStation = 6;
+const stations = [
+  { id: 1, siteNumber: 1, name: "STATION 01", active: true, queue: [] },
+  { id: 2, siteNumber: 2, name: "STATION 02", active: true, queue: [] }
+];
+const trackConnections = [{ from: 1, to: 2 }];
+const passengers = [];
 let selectedStationId = null;
-let statusMessage = "Click an open site to place a station. Select two active stations to connect; shift-click to toggle service.";
+let statusMessage = "Passengers are boarding the Northline. Add stations and connect active routes to grow service.";
 
 function resizeCanvas() {
   const pixelRatio = window.devicePixelRatio || 1;
