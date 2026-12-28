@@ -10,6 +10,9 @@ let viewportHeight = 0;
 let previousFrameTime = 0;
 let nextStationId = 2;
 const stations = [{ id: 1, siteNumber: 1, name: "STATION 01", active: true }];
+const trackConnections = [];
+let selectedStationId = null;
+let statusMessage = "Click an open site to place a station. Select two active stations to connect; shift-click to toggle service.";
 
 function resizeCanvas() {
   const pixelRatio = window.devicePixelRatio || 1;
@@ -180,12 +183,16 @@ function drawPark(x, y, width, height, seed) {
   }
 }
 
-function drawStationSprite(centerX, centerY, active, openSite = false) {
+function drawStationSprite(centerX, centerY, active, openSite = false, selected = false) {
   const color = active ? "#77f0d1" : openSite ? "#73999a" : "#bac8c5";
-  const glow = active ? "rgba(76, 231, 197, 0.2)" : "rgba(106, 153, 154, 0.12)";
+  const glow = selected
+    ? "rgba(255, 211, 117, 0.3)"
+    : active
+      ? "rgba(76, 231, 197, 0.2)"
+      : "rgba(106, 153, 154, 0.12)";
 
   context.beginPath();
-  context.arc(centerX, centerY, 20, 0, Math.PI * 2);
+  context.arc(centerX, centerY, selected ? 24 : 20, 0, Math.PI * 2);
   context.fillStyle = glow;
   context.fill();
   context.beginPath();
@@ -224,7 +231,7 @@ function drawStationSprite(centerX, centerY, active, openSite = false) {
   context.stroke();
 }
 
-function drawMetroZone(x, y, width, height, zoneNumber, station) {
+function drawMetroZone(x, y, width, height, siteNumber, station) {
   roundedRect(x, y, width, height, 7, "rgba(17, 103, 111, 0.38)", "#3bcfc5");
 
   context.save();
@@ -254,14 +261,12 @@ function drawMetroZone(x, y, width, height, zoneNumber, station) {
   context.restore();
 
   const centerX = x + width / 2;
-  const centerY = y + height * 0.4;
-  drawStationSprite(centerX, centerY, station ? station.active : false, !station);
 
   context.textAlign = "left";
   context.textBaseline = "alphabetic";
   context.fillStyle = "#a7d8d2";
   context.font = "700 7px system-ui, sans-serif";
-  context.fillText(`SITE 0${zoneNumber}`, x + 7, y + 14);
+  context.fillText(`SITE 0${siteNumber}`, x + 7, y + 14);
 
   const label = station
     ? `${station.name} · ${station.active ? "ACTIVE" : "INACTIVE"}`
@@ -358,6 +363,77 @@ function drawRoads(city, columns, rows, roadWidth, blockWidth, blockHeight) {
   context.restore();
 }
 
+function stationPosition(station, sites) {
+  const site = sites.find((item) => item.number === station.siteNumber);
+  if (!site) {
+    return null;
+  }
+  return {
+    x: site.x + site.width / 2,
+    y: site.y + site.height * 0.4
+  };
+}
+
+function drawTrackConnections(sites) {
+  trackConnections.forEach((track) => {
+    const fromStation = stations.find((station) => station.id === track.from);
+    const toStation = stations.find((station) => station.id === track.to);
+    const from = fromStation && stationPosition(fromStation, sites);
+    const to = toStation && stationPosition(toStation, sites);
+    if (!from || !to) {
+      return;
+    }
+
+    const active = fromStation.active && toStation.active;
+    const bendX = (from.x + to.x) / 2;
+    const traceTrack = () => {
+      context.beginPath();
+      context.moveTo(from.x, from.y);
+      if (Math.abs(from.y - to.y) > 1) {
+        context.lineTo(bendX, from.y);
+        context.lineTo(bendX, to.y);
+      }
+      context.lineTo(to.x, to.y);
+    };
+
+    context.save();
+    context.lineCap = "round";
+    context.lineJoin = "round";
+    context.strokeStyle = active ? "#123b3d" : "#27383b";
+    context.lineWidth = 9;
+    traceTrack();
+    context.stroke();
+    context.strokeStyle = active ? "#43c8b6" : "#728583";
+    context.lineWidth = 4;
+    context.shadowColor = active ? "#4fe7ce" : "transparent";
+    context.shadowBlur = active ? 9 : 0;
+    traceTrack();
+    context.stroke();
+    context.shadowBlur = 0;
+    context.strokeStyle = active ? "rgba(203, 255, 237, 0.9)" : "rgba(197, 210, 205, 0.6)";
+    context.lineWidth = 1;
+    context.setLineDash([2, 8]);
+    traceTrack();
+    context.stroke();
+    context.restore();
+  });
+}
+
+function drawStationSprites(sites) {
+  sites.forEach((site) => {
+    const station = stations.find((item) => item.siteNumber === site.number);
+    const centerX = site.x + site.width / 2;
+    const centerY = site.y + site.height * 0.4;
+    drawStationSprite(
+      centerX,
+      centerY,
+      station ? station.active : false,
+      !station,
+      station && station.id === selectedStationId
+    );
+  });
+}
+
 function getCityLayout() {
   const margin = Math.max(12, Math.min(26, viewportWidth * 0.025));
   const map = {
@@ -379,12 +455,32 @@ function getCityLayout() {
   const blockWidth = (city.width - roadWidth * (columns + 1)) / columns;
   const blockHeight = (city.height - roadWidth * (rows + 1)) / rows;
   const zoneRow = Math.floor(rows / 2);
-  const sites = [0, columns - 1].map((column, index) => {
-    const x = city.x + roadWidth + column * (blockWidth + roadWidth);
-    const y = city.y + roadWidth + zoneRow * (blockHeight + roadWidth);
+  const centerColumn = Math.floor(columns / 2);
+  const siteCells = [
+    { row: zoneRow, column: 0 },
+    { row: zoneRow, column: columns - 1 },
+    { row: 0, column: centerColumn },
+    { row: rows - 1, column: centerColumn }
+  ].filter((cell, index, cells) =>
+    cells.findIndex((candidate) =>
+      candidate.row === cell.row && candidate.column === cell.column
+    ) === index
+  );
+  for (let row = 0; row < rows && siteCells.length < 4; row += 1) {
+    for (let column = 0; column < columns && siteCells.length < 4; column += 1) {
+      if (!siteCells.some((cell) => cell.row === row && cell.column === column)) {
+        siteCells.push({ row, column });
+      }
+    }
+  }
+  const sites = siteCells.map((cell, index) => {
+    const x = city.x + roadWidth + cell.column * (blockWidth + roadWidth);
+    const y = city.y + roadWidth + cell.row * (blockHeight + roadWidth);
     const inset = Math.min(7, blockWidth * 0.07, blockHeight * 0.07);
     return {
       number: index + 1,
+      row: cell.row,
+      column: cell.column,
       x: x + inset,
       y: y + inset,
       width: blockWidth - inset * 2,
@@ -392,12 +488,12 @@ function getCityLayout() {
     };
   });
 
-  return { map, city, columns, rows, roadWidth, blockWidth, blockHeight, zoneRow, sites };
+  return { map, city, columns, rows, roadWidth, blockWidth, blockHeight, sites };
 }
 
 function drawCityMap() {
   const layout = getCityLayout();
-  const { map, city, columns, rows, roadWidth, blockWidth, blockHeight, zoneRow, sites } = layout;
+  const { map, city, columns, rows, roadWidth, blockWidth, blockHeight, sites } = layout;
 
   roundedRect(map.x, map.y, map.width, map.height, 14, "#14272f", "#29434b");
   context.textAlign = "left";
@@ -406,23 +502,24 @@ function drawCityMap() {
   context.font = "700 11px system-ui, sans-serif";
   context.fillText("NORTHLINE DISTRICT", map.x + 16, map.y + 23);
   context.fillStyle = "#7e9a9d";
-  context.font = "500 9px system-ui, sans-serif";
-  context.fillText("CITY GRID  /  METRO EXPANSION", map.x + 153, map.y + 23);
+  context.font = "500 8px system-ui, sans-serif";
+  context.fillText(statusMessage, map.x + 153, map.y + 23, map.width - 170);
   roundedRect(city.x, city.y, city.width, city.height, 8, "#263943");
 
   for (let row = 0; row < rows; row += 1) {
     for (let column = 0; column < columns; column += 1) {
-      const isZone = row === zoneRow && (column === 0 || column === columns - 1);
-      const zoneNumber = column === 0 ? 1 : 2;
-      const site = isZone ? sites[zoneNumber - 1] : null;
+      const site = sites.find((item) => item.row === row && item.column === column);
+      const isZone = Boolean(site);
       const station = site && stations.find((item) => item.siteNumber === site.number);
       const x = city.x + roadWidth + column * (blockWidth + roadWidth);
       const y = city.y + roadWidth + row * (blockHeight + roadWidth);
-      drawBlock(x, y, blockWidth, blockHeight, row, column, isZone, zoneNumber, station);
+      drawBlock(x, y, blockWidth, blockHeight, row, column, isZone, site ? site.number : 0, station);
     }
   }
 
   drawRoads(city, columns, rows, roadWidth, blockWidth, blockHeight);
+  drawTrackConnections(sites);
+  drawStationSprites(sites);
 }
 
 function drawFooter() {
@@ -435,11 +532,12 @@ function drawFooter() {
   const items = [
     { color: "#3b5961", label: "BUILDINGS", type: "building" },
     { color: "#d4c48b", label: "ROADS", type: "road" },
+    { color: "#55e2d1", label: "TRACK", type: "track" },
     { color: "#55e2d1", label: "ACTIVE", type: "active" },
     { color: "#95a7a5", label: "INACTIVE", type: "inactive" }
   ];
   const startX = x + 14;
-  const itemGap = Math.max(80, Math.min(124, (width - 28) / items.length));
+  const itemGap = (width - 28) / items.length;
   context.textBaseline = "middle";
   context.textAlign = "left";
   context.font = "600 8px system-ui, sans-serif";
@@ -455,6 +553,22 @@ function drawFooter() {
       context.lineTo(itemX + 15, y + 18);
       context.stroke();
       context.setLineDash([]);
+    } else if (item.type === "track") {
+      context.save();
+      context.lineCap = "round";
+      context.strokeStyle = "#123b3d";
+      context.lineWidth = 7;
+      context.beginPath();
+      context.moveTo(itemX, y + 18);
+      context.lineTo(itemX + 15, y + 18);
+      context.stroke();
+      context.strokeStyle = item.color;
+      context.lineWidth = 3;
+      context.beginPath();
+      context.moveTo(itemX, y + 18);
+      context.lineTo(itemX + 15, y + 18);
+      context.stroke();
+      context.restore();
     } else if (item.type === "active" || item.type === "inactive") {
       context.beginPath();
       context.arc(itemX + 8, y + 18, 6, 0, Math.PI * 2);
@@ -497,42 +611,102 @@ function getSiteAtPointer(event) {
 
 function updateCanvasLabel() {
   const activeCount = stations.filter((station) => station.active).length;
-  const openCount = 2 - stations.length;
+  const openCount = getCityLayout().sites.length - stations.length;
   canvas.setAttribute(
     "aria-label",
-    `Metro Manager city map. ${activeCount} active station${activeCount === 1 ? "" : "s"}. ${openCount} open metro site${openCount === 1 ? "" : "s"}. Click an open site to place a station or click a station to toggle service.`
+    `Metro Manager city map. ${activeCount} active station${activeCount === 1 ? "" : "s"}, ${trackConnections.length} track connection${trackConnections.length === 1 ? "" : "s"}, and ${openCount} open metro site${openCount === 1 ? "" : "s"}. ${statusMessage}`
   );
+}
+
+function setStatus(message) {
+  statusMessage = message;
+  updateCanvasLabel();
 }
 
 function handleCanvasClick(event) {
   const site = getSiteAtPointer(event);
   if (!site) {
+    if (selectedStationId !== null) {
+      setStatus("Choose another active station, or click the selected station to cancel.");
+    }
     return;
   }
 
   const station = stations.find((item) => item.siteNumber === site.number);
-  if (station) {
-    station.active = !station.active;
-  } else {
-    stations.push({
+  if (!station) {
+    const newStation = {
       id: nextStationId,
       siteNumber: site.number,
       name: `STATION ${String(nextStationId).padStart(2, "0")}`,
       active: true
-    });
+    };
+    stations.push(newStation);
     nextStationId += 1;
+    const source = stations.find((item) => item.id === selectedStationId);
+    setStatus(source
+      ? `${newStation.name} placed. Choose it to connect from ${source.name}.`
+      : `${newStation.name} placed. Select it and another active station to build track.`);
+    return;
   }
-  updateCanvasLabel();
+
+  if (event.shiftKey) {
+    station.active = !station.active;
+    if (!station.active && selectedStationId === station.id) {
+      selectedStationId = null;
+    }
+    setStatus(`${station.name} ${station.active ? "activated" : "deactivated"}.${station.active ? "" : " Its track connections are now inactive."}`);
+    return;
+  }
+
+  if (!station.active) {
+    setStatus(`${station.name} is inactive. Shift-click it to activate before connecting track.`);
+    return;
+  }
+
+  if (selectedStationId === null) {
+    selectedStationId = station.id;
+    setStatus(`${station.name} selected. Choose a different active station to connect.`);
+    return;
+  }
+
+  if (selectedStationId === station.id) {
+    selectedStationId = null;
+    setStatus("Track selection cancelled.");
+    return;
+  }
+
+  const existingTrack = trackConnections.some((track) =>
+    (track.from === selectedStationId && track.to === station.id) ||
+    (track.from === station.id && track.to === selectedStationId)
+  );
+  if (existingTrack) {
+    setStatus("Those stations are already connected. Choose a different station.");
+    return;
+  }
+
+  const source = stations.find((item) => item.id === selectedStationId);
+  if (!source || !source.active) {
+    selectedStationId = null;
+    setStatus("Track requires two active stations. Select an active station to begin.");
+    return;
+  }
+
+  trackConnections.push({ from: source.id, to: station.id });
+  selectedStationId = null;
+  setStatus(`Track built between ${source.name} and ${station.name}.`);
 }
 
 function updateCanvasCursor(event) {
   const site = getSiteAtPointer(event);
   canvas.style.cursor = site ? "pointer" : "default";
-  canvas.title = site
-    ? stations.some((station) => station.siteNumber === site.number)
-      ? "Click to toggle this station"
-      : "Click to place a station"
-    : "";
+  if (!site) {
+    canvas.title = "";
+    return;
+  }
+  const station = stations.find((item) => item.siteNumber === site.number);
+  canvas.title = station
+    ? `${station.active ? "Click to select or connect" : "Inactive station"}; Shift-click to toggle service`
+    : "Click to place a station";
 }
 
 function update(deltaTime) {
@@ -555,13 +729,16 @@ function gameLoop(timestamp) {
   window.requestAnimationFrame(gameLoop);
 }
 
-window.addEventListener("resize", resizeCanvas);
+window.addEventListener("resize", () => {
+  resizeCanvas();
+  updateCanvasLabel();
+});
 canvas.addEventListener("click", handleCanvasClick);
 canvas.addEventListener("pointermove", updateCanvasCursor);
 canvas.addEventListener("pointerleave", () => {
   canvas.style.cursor = "default";
   canvas.title = "";
 });
-updateCanvasLabel();
 resizeCanvas();
+updateCanvasLabel();
 window.requestAnimationFrame(gameLoop);
